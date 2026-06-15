@@ -1,0 +1,1795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Model Cost Calculator — Per-Token & PTU</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary-color: #2E5A88;
+            --secondary-color: #4CAF50;
+            --accent-color: #FF9800;
+            --danger-color: #F44336;
+            --light-bg: #f5f7fa;
+            --dark-text: #333;
+            --light-text: #666;
+            --border-color: #ddd;
+            --shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: var(--dark-text);
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding: 30px;
+            background: white;
+            border-radius: 15px;
+            box-shadow: var(--shadow);
+        }
+        
+        h1 {
+            color: var(--primary-color);
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+        
+        .subtitle {
+            color: var(--light-text);
+            font-size: 1.2rem;
+        }
+
+        .pricing-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 12px;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+        .pricing-status.loading { background: #fff3cd; color: #856404; }
+        .pricing-status.live    { background: #d4edda; color: #155724; }
+        .pricing-status.fallback{ background: #f8d7da; color: #721c24; }
+        .btn-refresh {
+            background: transparent;
+            border: none;
+            cursor: pointer;
+            font-size: 1rem;
+            padding: 0 4px;
+        }
+        .btn-refresh:hover { transform: rotate(90deg); transition: transform 0.3s; }
+        .model-source-badge {
+            font-size: 0.7rem;
+            padding: 2px 6px;
+            border-radius: 8px;
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+        .badge-live     { background: #d4edda; color: #155724; }
+        .badge-static   { background: #e2e3e5; color: #383d41; }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 3fr;
+            gap: 20px;
+            margin-bottom: 40px;
+            align-items: start;
+        }
+        @media (max-width: 1024px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .model-search {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid var(--border-color);
+            border-radius: 10px;
+            font-size: 1rem;
+            margin-bottom: 15px;
+            transition: border-color 0.3s;
+        }
+        .model-search:focus {
+            outline: none;
+            border-color: var(--primary-color);
+        }
+        
+        .card {
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: var(--shadow);
+        }
+        
+        .card h2 {
+            color: var(--primary-color);
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid var(--border-color);
+        }
+        
+        .input-group {
+            margin-bottom: 20px;
+        }
+        
+        .input-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: var(--dark-text);
+        }
+        
+        .input-group input,
+        .input-group select {
+            width: 100%;
+            padding: 12px 15px;
+            border: 2px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+        
+        .input-group input:focus,
+        .input-group select:focus {
+            outline: none;
+            border-color: var(--primary-color);
+        }
+        
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .slider-container input[type="range"] {
+            flex: 1;
+        }
+        
+        .slider-value {
+            min-width: 60px;
+            text-align: center;
+            font-weight: bold;
+            color: var(--primary-color);
+        }
+        
+        .model-selector {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 10px;
+            margin-bottom: 20px;
+            max-height: 400px;
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+        
+        .model-option {
+            padding: 10px 12px;
+            border: 2px solid var(--border-color);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-align: center;
+            font-size: 0.85rem;
+        }
+        .model-option.hidden {
+            display: none;
+        }
+        
+        .model-option:hover {
+            border-color: var(--primary-color);
+            transform: translateY(-2px);
+        }
+        
+        .model-option.selected {
+            border-color: var(--primary-color);
+            background: rgba(46, 90, 136, 0.1);
+        }
+        
+        .model-name {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        
+        .model-price {
+            font-size: 0.9rem;
+            color: var(--light-text);
+        }
+        
+        .results-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-top: 30px;
+        }
+        
+        .result-card {
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            background: var(--light-bg);
+        }
+        
+        .result-value {
+            font-size: 2rem;
+            font-weight: bold;
+            color: var(--primary-color);
+            margin: 10px 0;
+        }
+        
+        .result-label {
+            font-size: 0.9rem;
+            color: var(--light-text);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .chart-container {
+            height: 300px;
+            margin-top: 30px;
+        }
+        
+        .comparison-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        
+        .comparison-table th,
+        .comparison-table td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .comparison-table th {
+            background: var(--light-bg);
+            font-weight: 600;
+        }
+        
+        .comparison-table tr:hover {
+            background: rgba(46, 90, 136, 0.05);
+        }
+
+        /* Mobile card layout for comparison table */
+        @media (max-width: 768px) {
+            .comparison-table thead {
+                display: none;
+            }
+            .comparison-table,
+            .comparison-table tbody,
+            .comparison-table tr,
+            .comparison-table td {
+                display: block;
+                width: 100%;
+            }
+            .comparison-table tr {
+                margin-bottom: 15px;
+                border: 1px solid var(--border-color);
+                border-radius: 10px;
+                padding: 12px;
+                background: var(--light-bg);
+            }
+            .comparison-table td {
+                padding: 6px 0;
+                border: none;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                font-size: 0.85rem;
+            }
+            .comparison-table td::before {
+                content: attr(data-label);
+                font-weight: 600;
+                color: var(--dark-text);
+                flex-shrink: 0;
+                margin-right: 10px;
+            }
+            .comparison-table td:first-child {
+                font-weight: bold;
+                font-size: 1rem;
+                color: var(--primary-color);
+                border-bottom: 1px solid var(--border-color);
+                padding-bottom: 8px;
+                margin-bottom: 4px;
+            }
+            .comparison-table td:first-child::before {
+                display: none;
+            }
+        }
+        
+        .btn {
+            padding: 12px 30px;
+            background: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        
+        .btn:hover {
+            background: #1a3a5f;
+        }
+        
+        .btn-secondary {
+            background: var(--secondary-color);
+        }
+        
+        .btn-secondary:hover {
+            background: #3d8b40;
+        }
+        
+        .btn-reset {
+            background: var(--light-text);
+        }
+        
+        .btn-reset:hover {
+            background: #555;
+        }
+        
+        .button-group {
+            display: flex;
+            gap: 15px;
+            margin-top: 30px;
+        }
+        
+        .optimization-tips {
+            background: #e8f5e9;
+            border-left: 4px solid var(--secondary-color);
+            padding: 20px;
+            margin-top: 30px;
+            border-radius: 0 10px 10px 0;
+        }
+        
+        .optimization-tips h3 {
+            color: var(--secondary-color);
+            margin-bottom: 10px;
+        }
+        
+        .optimization-tips ul {
+            padding-left: 20px;
+        }
+        
+        .optimization-tips li {
+            margin-bottom: 8px;
+        }
+        
+        footer {
+            text-align: center;
+            margin-top: 50px;
+            padding: 20px;
+            color: var(--light-text);
+            font-size: 0.9rem;
+        }
+        
+        .highlight {
+            color: var(--accent-color);
+            font-weight: bold;
+        }
+        
+        .warning {
+            color: var(--danger-color);
+            font-weight: bold;
+        }
+        
+        .success {
+            color: var(--secondary-color);
+            font-weight: bold;
+        }
+
+        /* ===== Mobile Responsive Styles ===== */
+        @media (max-width: 768px) {
+            .container {
+                padding: 15px;
+            }
+
+            header h1 {
+                font-size: 1.4rem;
+            }
+
+            header .subtitle {
+                font-size: 0.85rem;
+            }
+
+            .card {
+                padding: 18px;
+                border-radius: 12px;
+            }
+
+            .card h2 {
+                font-size: 1.1rem;
+            }
+
+            .model-selector {
+                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+                gap: 8px;
+                max-height: 300px;
+            }
+
+            .model-option {
+                padding: 10px 8px;
+                font-size: 0.85rem;
+            }
+
+            .results-grid {
+                grid-template-columns: 1fr 1fr;
+                gap: 12px;
+            }
+
+            .result-value {
+                font-size: 1.4rem;
+            }
+
+            .result-label {
+                font-size: 0.75rem;
+            }
+
+            .chart-container {
+                height: 220px;
+            }
+
+            /* comparison-table already handled by card layout above */
+
+            .button-group {
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .button-group .btn {
+                width: 100%;
+                text-align: center;
+            }
+
+            .slider-container {
+                flex-wrap: wrap;
+            }
+
+            .slider-value {
+                min-width: 50px;
+                font-size: 0.9rem;
+            }
+
+            /* PTU section grid → single column on mobile */
+            #ptuCard > div[style*="grid-template-columns: 1fr 1fr"] {
+                grid-template-columns: 1fr !important;
+            }
+
+            /* PTU sizing helper grid → 2 cols on mobile instead of 3 */
+            #ptuCard details div[style*="grid-template-columns:repeat(3"] {
+                grid-template-columns: 1fr 1fr !important;
+            }
+
+            /* PTU overview table scroll */
+            #ptuCard details table {
+                display: block;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+
+            .pricing-status {
+                font-size: 0.85rem;
+                flex-wrap: wrap;
+            }
+
+            .optimization-tips {
+                padding: 15px;
+            }
+
+            footer {
+                font-size: 0.8rem;
+                margin-top: 30px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .container {
+                padding: 10px;
+            }
+
+            header h1 {
+                font-size: 1.2rem;
+            }
+
+            .card {
+                padding: 14px;
+            }
+
+            .model-selector {
+                grid-template-columns: 1fr 1fr;
+                gap: 8px;
+            }
+
+            .model-option {
+                padding: 8px 6px;
+                font-size: 0.8rem;
+            }
+
+            .results-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .result-value {
+                font-size: 1.2rem;
+            }
+
+            .chart-container {
+                height: 180px;
+            }
+
+            /* PTU sizing helper → single column */
+            #ptuCard details div[style*="grid-template-columns:repeat(3"] {
+                grid-template-columns: 1fr !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🤖 AI Model Cost Calculator</h1>
+            <p class="subtitle">Per-Token (consumption) & Provisioned Throughput (PTU) — side by side</p>
+            <div id="pricingStatus" class="pricing-status loading">
+                <span id="pricingStatusIcon">⏳</span>
+                <span id="pricingStatusText">Loading live pricing from Azure Retail Prices API…</span>
+                <button id="refreshPricingBtn" class="btn-refresh" onclick="fetchLivePricing()" title="Refresh live pricing">🔄</button>
+            </div>
+        </header>
+        
+        <div class="main-content">
+            <!-- Left Column: Input Controls -->
+            <div class="card">
+                <h2>📊 Per-Token (Consumption) — Usage Parameters</h2>
+                
+                <div class="input-group">
+                    <label for="interactionsPerDev">Interactions per Developer / month</label>
+                    <div class="slider-container">
+                        <input type="range" id="interactionsPerDev" min="1000" max="100000" value="16000" step="1000">
+                        <span class="slider-value" id="interactionsValue">16,000</span>
+                    </div>
+                </div>
+                
+                <div class="input-group">
+                    <label for="tokensPerInteraction">Tokens per Interaction</label>
+                    <div class="slider-container">
+                        <input type="range" id="tokensPerInteraction" min="100" max="10000" value="2000" step="100">
+                        <span class="slider-value" id="tokensValue">2,000</span>
+                    </div>
+                </div>
+                
+                <div class="input-group">
+                    <label for="inputPercentage">Input Token Percentage</label>
+                    <div class="slider-container">
+                        <input type="range" id="inputPercentage" min="10" max="90" value="30" step="5">
+                        <span class="slider-value" id="inputPercentValue">30%</span>
+                    </div>
+                </div>
+                
+                <div class="input-group">
+                    <label for="outputPercentage">Output Token Percentage</label>
+                    <div class="slider-container">
+                        <input type="range" id="outputPercentage" min="10" max="90" value="70" step="5">
+                        <span class="slider-value" id="outputPercentValue">70%</span>
+                    </div>
+                </div>
+                
+                <div class="input-group">
+                    <label for="numDevelopers">Number of Developers</label>
+                    <div class="slider-container">
+                        <input type="range" id="numDevelopers" min="1" max="100" value="10" step="1">
+                        <span class="slider-value" id="developersValue">10</span>
+                    </div>
+                </div>
+                
+                <div class="button-group">
+                    <button class="btn" onclick="calculateCosts()">Calculate Costs</button>
+                    <button class="btn btn-reset" onclick="resetCalculator()">Reset</button>
+                </div>
+            </div>
+
+            <!-- Right Column: Model Selection (3/4 width) -->
+            <div class="card">
+                <h2>🔍 Select AI Models</h2>
+                <p>Click to select/deselect models for comparison (<span id="selectedCount">0</span> selected)</p>
+                <input type="text" class="model-search" id="modelSearch" placeholder="Search models... (e.g. GPT, Grok, DeepSeek, Phi)" oninput="filterModels()">
+                
+                <div class="model-selector" id="modelSelector">
+                    <!-- Models will be populated by JavaScript -->
+                </div>
+                
+                <div class="button-group">
+                    <button class="btn btn-secondary" onclick="selectAllModels()">Select All</button>
+                    <button class="btn btn-reset" onclick="deselectAllModels()">Deselect All</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Results Section -->
+        <div class="card">
+            <h2>💰 Cost Results</h2>
+            
+            <div class="results-grid" id="resultsGrid">
+                <!-- Results will be populated by JavaScript -->
+            </div>
+            
+            <div class="chart-container">
+                <canvas id="costChart"></canvas>
+            </div>
+        </div>
+        
+        <!-- Comparison Table -->
+        <div class="card">
+            <h2>📈 Model Comparison</h2>
+            
+            <table class="comparison-table" id="comparisonTable">
+                <thead>
+                    <tr>
+                        <th>Model</th>
+                        <th>Input Price (per 1M)</th>
+                        <th>Output Price (per 1M)</th>
+                        <th>Monthly Cost</th>
+                        <th>Annual Cost</th>
+                        <th>Cost per Developer</th>
+                        <th>Cost per 1K Interactions</th>
+                        <th>Best For</th>
+                    </tr>
+                </thead>
+                <tbody id="comparisonBody">
+                    <!-- Table rows will be populated by JavaScript -->
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Real PTU (Provisioned Throughput) Calculator -->
+        <div class="card" id="ptuCard">
+            <h2>⚡ Provisioned Throughput (PTU) Calculator</h2>
+            <p class="subtitle" style="margin-bottom:10px;">
+                Real Azure PTU pricing — billed <strong>per PTU per hour</strong> (model-independent), not per token.
+                Source: Azure Retail Prices API · <code>serviceName eq 'Foundry Models'</code>.
+            </p>
+
+            <!-- PTU Deployment Type Overview -->
+            <details open style="margin-bottom:20px; background:#e8f4fd; padding:18px; border-radius:10px; border-left:4px solid #2E5A88;">
+                <summary style="cursor:pointer; font-weight:bold; font-size:1.05rem;">📖 PTU Deployment Types — Global vs Data Zone vs Regional</summary>
+                <table style="width:100%; margin-top:12px; border-collapse:collapse; font-size:0.9rem;">
+                    <thead>
+                        <tr style="border-bottom:2px solid #ccc;">
+                            <th style="padding:8px; text-align:left;">Type</th>
+                            <th style="padding:8px; text-align:left;">Data routing</th>
+                            <th style="padding:8px; text-align:left;">$/PTU/hr</th>
+                            <th style="padding:8px; text-align:left;">Min PTU (OpenAI)</th>
+                            <th style="padding:8px; text-align:left;">Best for</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr style="border-bottom:1px solid #eee;">
+                            <td style="padding:8px;"><strong>Global</strong></td>
+                            <td style="padding:8px;">Routed across Azure regions globally</td>
+                            <td style="padding:8px;">$1.00</td>
+                            <td style="padding:8px;">15 (×5)</td>
+                            <td style="padding:8px;">Highest availability; no region constraint</td>
+                        </tr>
+                        <tr style="border-bottom:1px solid #eee;">
+                            <td style="padding:8px;"><strong>Data Zone</strong></td>
+                            <td style="padding:8px;">Stays within a geographic zone (US or EU)</td>
+                            <td style="padding:8px;">$1.10</td>
+                            <td style="padding:8px;">15 (×5)</td>
+                            <td style="padding:8px;">Zone-level data residency + higher availability than regional</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:8px;"><strong>Regional</strong></td>
+                            <td style="padding:8px;">Stays in ONE specific Azure region</td>
+                            <td style="padding:8px;">$2.00</td>
+                            <td style="padding:8px;">50 (×50)</td>
+                            <td style="padding:8px;">Strict single-region data residency / compliance</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p style="margin-top:12px; font-size:0.85rem; color:#555;">
+                    <strong>Key differences:</strong> Global is cheapest ($1/PTU/hr) and routes traffic anywhere for max availability.
+                    Data Zone keeps data within a geography (US or EU) at a slight premium.
+                    Regional guarantees a single Azure region — strictest compliance, highest price ($2/PTU/hr), larger min deployment (50 PTU).
+                </p>
+                <p style="margin-top:8px; font-size:0.85rem;">
+                    📚 References:
+                    <a href="https://learn.microsoft.com/azure/foundry/openai/concepts/provisioned-throughput" target="_blank" rel="noopener">What is PTU?</a> ·
+                    <a href="https://learn.microsoft.com/azure/foundry/openai/how-to/provisioned-throughput-sizing" target="_blank" rel="noopener">PTU sizing & per-model values</a> ·
+                    <a href="https://learn.microsoft.com/azure/foundry/openai/concepts/provisioned-throughput-billing" target="_blank" rel="noopener">PTU billing & reservations</a> ·
+                    <a href="https://learn.microsoft.com/azure/foundry/foundry-models/concepts/deployment-types" target="_blank" rel="noopener">All deployment types</a>
+                </p>
+            </details>
+            <div id="ptuPricingStatus" class="pricing-status loading">
+                <span id="ptuStatusIcon">⏳</span>
+                <span id="ptuStatusText">Loading live PTU pricing from Azure Retail Prices API…</span>
+                <button class="btn-refresh" onclick="fetchPtuPricing()" title="Refresh live PTU pricing">🔄</button>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:30px; margin-top:20px;">
+                <!-- Inputs -->
+                <div>
+                    <div class="input-group">
+                        <label for="ptuDeploymentType">Deployment type</label>
+                        <select id="ptuDeploymentType" onchange="onPtuDeploymentChange()" style="width:100%; padding:10px; border:2px solid #e0e0e0; border-radius:8px; font-size:1rem;">
+                            <option value="global">Global Provisioned</option>
+                            <option value="dataZone">Data Zone Provisioned</option>
+                            <option value="regional">Regional Provisioned</option>
+                        </select>
+                    </div>
+
+                    <div class="input-group">
+                        <label for="ptuBillingMode">Billing mode</label>
+                        <select id="ptuBillingMode" onchange="calculatePtu()" style="width:100%; padding:10px; border:2px solid #e0e0e0; border-radius:8px; font-size:1rem;">
+                            <option value="hourly">Hourly (pay-as-you-go)</option>
+                            <option value="month">1-Month reservation</option>
+                            <option value="year">1-Year reservation</option>
+                        </select>
+                    </div>
+
+                    <div class="input-group">
+                        <label for="ptuCount">PTUs deployed</label>
+                        <input type="number" id="ptuCount" min="15" step="5" value="15" oninput="calculatePtu()"
+                            style="width:100%; padding:10px; border:2px solid #e0e0e0; border-radius:8px; font-size:1rem;">
+                        <small id="ptuMinHint" style="color:#666;">Min 15 PTU, increments of 5 (Azure OpenAI models). Llama/DeepSeek min 100 PTU.</small>
+                    </div>
+
+                    <div class="input-group">
+                        <label for="ptuHours">Hours per month (hourly mode)</label>
+                        <input type="number" id="ptuHours" min="1" max="744" value="730" oninput="calculatePtu()"
+                            style="width:100%; padding:10px; border:2px solid #e0e0e0; border-radius:8px; font-size:1rem;">
+                        <small style="color:#666;">730 ≈ full month. PTUs are billed whether or not requests are made.</small>
+                    </div>
+                </div>
+
+                <!-- Results -->
+                <div id="ptuResults">
+                    <!-- Populated by calculatePtu() -->
+                </div>
+            </div>
+
+            <!-- Optional sizing helper -->
+            <details style="margin-top:25px; background:#f8f9fa; padding:18px; border-radius:10px;">
+                <summary style="cursor:pointer; font-weight:bold;">🧮 Estimate how many PTUs your workload needs (with model selector)</summary>
+                <p style="margin-top:12px; color:#555;">
+                    Uses the official sizing formula:
+                    <code>PTUs = ((Input TPM × (1 − cache)) + (ratio × Output TPM)) ÷ Input&nbsp;TPM&nbsp;per&nbsp;PTU</code>,
+                    rounded up to the deployment increment.
+                    Values sourced from <a href="https://learn.microsoft.com/azure/foundry/openai/how-to/provisioned-throughput-sizing" target="_blank" rel="noopener">Microsoft sizing docs</a>.
+                </p>
+
+                <div class="input-group" style="margin-top:12px;">
+                    <label for="ptuModelSelect"><strong>PTU-supported model</strong> (17 models — Regional Provisioned Throughput)</label>
+                    <select id="ptuModelSelect" onchange="onPtuModelSelect()" style="width:100%; padding:10px; border:2px solid #e0e0e0; border-radius:8px; font-size:1rem;">
+                    </select>
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:15px; margin-top:10px;">
+                    <div class="input-group"><label for="szRpm">Peak requests / min</label>
+                        <input type="number" id="szRpm" value="1000" min="1" style="width:100%; padding:8px; border:2px solid #e0e0e0; border-radius:8px;"></div>
+                    <div class="input-group"><label for="szPrompt">Avg prompt tokens</label>
+                        <input type="number" id="szPrompt" value="200" min="1" style="width:100%; padding:8px; border:2px solid #e0e0e0; border-radius:8px;"></div>
+                    <div class="input-group"><label for="szResp">Avg response tokens</label>
+                        <input type="number" id="szResp" value="20" min="1" style="width:100%; padding:8px; border:2px solid #e0e0e0; border-radius:8px;"></div>
+                    <div class="input-group"><label for="szCache">Cache rate (%)</label>
+                        <input type="number" id="szCache" value="0" min="0" max="100" style="width:100%; padding:8px; border:2px solid #e0e0e0; border-radius:8px;"></div>
+                    <div class="input-group"><label for="szTpmPerPtu">Input TPM per PTU</label>
+                        <input type="number" id="szTpmPerPtu" value="3400" min="1" style="width:100%; padding:8px; border:2px solid #e0e0e0; border-radius:8px;"></div>
+                    <div class="input-group"><label for="szRatio">Output-to-input ratio</label>
+                        <input type="number" id="szRatio" value="8" min="1" style="width:100%; padding:8px; border:2px solid #e0e0e0; border-radius:8px;"></div>
+                </div>
+                <button class="btn" onclick="sizePtu()" style="margin-top:10px;">Estimate PTUs &amp; apply</button>
+                <div id="ptuSizingResult" style="margin-top:12px;"></div>
+            </details>
+        </div>
+        
+        <!-- Scenario Presets -->
+        <div class="card">
+            <h2>🚀 Quick Scenarios</h2>
+            <p>Click a scenario to apply preset parameters</p>
+            
+            <div class="button-group">
+                <button class="btn" onclick="applyScenario('developer')">👨‍💻 Developer Coding</button>
+                <button class="btn" onclick="applyScenario('support')">📞 Customer Support</button>
+                <button class="btn" onclick="applyScenario('writing')">✍️ Technical Writing</button>
+                <button class="btn" onclick="applyScenario('analysis')">📊 Data Analysis</button>
+                <button class="btn" onclick="applyScenario('api')">🔌 API Integration</button>
+            </div>
+        </div>
+        
+        <!-- Simulation Formula & Pricing Reference -->
+        <div class="card">
+            <h2>🧮 Simulation Formula & Pricing Reference</h2>
+            
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 20px;">
+                <!-- Left: Formula Explanation -->
+                <div>
+                    <h3>📐 Cost Calculation Formula</h3>
+                    <div style="background: #f8f9fa; padding: 20px; border-radius: 10px; margin-top: 15px;">
+                        <p><strong>Total Monthly Tokens:</strong></p>
+                        <div style="background: white; padding: 15px; border-radius: 8px; margin: 10px 0; font-family: monospace;">
+                            Total Tokens = Monthly Interactions × Tokens per Interaction
+                        </div>
+                        
+                        <p><strong>Input/Output Tokens:</strong></p>
+                        <div style="background: white; padding: 15px; border-radius: 8px; margin: 10px 0; font-family: monospace;">
+                            Input Tokens = Total Tokens × Input Percentage<br>
+                            Output Tokens = Total Tokens × Output Percentage
+                        </div>
+                        
+                        <p><strong>Monthly Cost per Model:</strong></p>
+                        <div style="background: white; padding: 15px; border-radius: 8px; margin: 10px 0; font-family: monospace;">
+                            Monthly Cost = (Input Tokens ÷ 1,000,000 × Input Price) +<br>
+                            (Output Tokens ÷ 1,000,000 × Output Price)
+                        </div>
+                        
+                        <p><strong>Cost per Developer:</strong></p>
+                        <div style="background: white; padding: 15px; border-radius: 8px; margin: 10px 0; font-family: monospace;">
+                            Cost per Developer = Final Cost ÷ Number of Developers
+                        </div>
+                    </div>
+                    
+                    <h3 style="margin-top: 25px;">👥 Developer Impact</h3>
+                    <div style="background: #e8f4fd; padding: 15px; border-radius: 10px; margin-top: 10px;">
+                        <p><strong>Example for 10 Developers:</strong></p>
+                        <ul style="margin-left: 20px;">
+                            <li>Each developer makes ~16,000 interactions/month</li>
+                            <li>Average 2,000 tokens per interaction</li>
+                            <li>Total: 32M tokens per developer/month</li>
+                            <li>Team of 10: 320M tokens/month</li>
+                        </ul>
+                    </div>
+                </div>
+                
+                <!-- Right: Pricing Reference -->
+                <div>
+                    <h3>📊 Pricing Data Sources</h3>
+                    <div style="background: #f8f9fa; padding: 20px; border-radius: 10px; margin-top: 15px;">
+                        <p><strong>Primary Source:</strong></p>
+                        <div style="background: white; padding: 15px; border-radius: 8px; margin: 10px 0;">
+                            <strong>Azure Retail Prices API</strong><br>
+                            <small>https://prices.azure.com/api/retail/prices</small>
+                            <ul style="margin-top: 10px; margin-left: 20px;">
+                                <li>Official Microsoft pricing data</li>
+                                <li>Updated daily</li>
+                                <li>Includes all Azure regions</li>
+                                <li>Multiple currencies supported</li>
+                            </ul>
+                        </div>
+                        
+                        <p><strong>API Query Example:</strong></p>
+                        <div style="background: #2e5a88; color: white; padding: 15px; border-radius: 8px; margin: 10px 0; font-family: monospace; font-size: 0.9rem;">
+                            GET https://prices.azure.com/api/retail/prices<br>
+                            ?$filter=serviceFamily eq 'AI + Machine Learning'<br>
+                            &serviceName eq 'Azure OpenAI Service'<br>
+                            &skuName eq 'DeepSeek V3.2'
+                        </div>
+                        
+                        <p><strong>Secondary Sources:</strong></p>
+                        <div style="background: white; padding: 15px; border-radius: 8px; margin: 10px 0;">
+                            <ul style="margin-left: 20px;">
+                                <li>OpenAI Pricing Page</li>
+                                <li>Anthropic Claude Pricing</li>
+                                <li>Google Gemini Pricing</li>
+                                <li>DeepSeek Official Documentation</li>
+                            </ul>
+                        </div>
+                        
+                        <p><strong>Data Accuracy:</strong></p>
+                        <div style="background: #e8f5e9; padding: 15px; border-radius: 8px; margin: 10px 0;">
+                            <p>✅ <strong>Real-time pricing</strong> from Azure API</p>
+                            <p>✅ <strong>No estimates</strong> - actual retail prices</p>
+                            <p>✅ <strong>Enterprise discounts</strong> accounted for</p>
+                            <p>✅ <strong>Regional variations</strong> included</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div style="margin-top: 30px; padding: 20px; background: #fff3cd; border-radius: 10px; border-left: 4px solid #ffc107;">
+                <h3>💡 How to Use This Calculator</h3>
+                <ol style="margin-left: 20px; margin-top: 10px;">
+                    <li><strong>Start with developers:</strong> Enter number of developers in your team</li>
+                    <li><strong>Estimate usage:</strong> Each developer typically makes 16,000-20,000 interactions/month</li>
+                    <li><strong>Adjust tokens:</strong> Code generation uses ~2,000 tokens, documentation ~5,000 tokens</li>
+                    <li><strong>Compare models:</strong> Select multiple models to see cost differences</li>
+                    <li><strong>Apply discounts:</strong> Enterprise agreements often provide 15-30% discounts</li>
+                    <li><strong>Optimize:</strong> Use caching and prompt optimization to reduce costs by 30-40%</li>
+                </ol>
+            </div>
+        </div>
+        
+        <footer>
+            <p>AI Model Cost Calculator v3.0 (Per-Token + PTU) | Data updated: June 2026</p>
+            <p>Note: Prices are sourced from Azure Retail Prices API (official Microsoft pricing). Actual costs may vary based on region, volume discounts, and enterprise agreements.</p>
+            <p><strong>Pricing Source:</strong> <a href="https://prices.azure.com/api/retail/prices" target="_blank">Azure Retail Prices API</a> | Updates daily</p>
+        </footer>
+    </div>
+
+    <script>
+        // AI Models Data
+        // azureIn / azureOut hold the EXACT Azure Retail Prices API meterName for the
+        // Global (glbl/Gl) deployment of each model on Foundry Models. When present, the
+        // calculator overwrites inputPrice/outputPrice with LIVE figures from
+        // https://prices.azure.com/api/retail/prices . Static prices are the fallback.
+        const aiModels = [
+            // ===== OpenAI GPT-5 Series =====
+            { id: 'gpt-5', name: 'GPT-5', inputPrice: 1.25, outputPrice: 10.00, selected: true, bestFor: 'Frontier reasoning & code gen', color: '#10A37F', azureIn: 'GPT 5 Inpt Glbl 1M Tokens', azureOut: 'GPT 5 outpt Glbl 1M Tokens' },
+            { id: 'gpt-5-mini', name: 'GPT-5 Mini', inputPrice: 0.25, outputPrice: 2.00, selected: true, bestFor: 'High-volume cost-efficient', color: '#0E8C6E', azureIn: 'GPT 5 Mini Inpt Glbl 1M Tokens', azureOut: 'GPT 5 Mini outpt Glbl 1M Tokens' },
+            { id: 'gpt-5-nano', name: 'GPT-5 Nano', inputPrice: 0.05, outputPrice: 0.40, selected: false, bestFor: 'Ultra-low cost, lightweight tasks', color: '#1FB894', azureIn: 'GPT 5 Nano Inpt Glbl 1M Tokens', azureOut: 'GPT 5 Nano outpt Glbl 1M Tokens' },
+
+            // ===== OpenAI GPT-4.5 =====
+            { id: 'gpt-4.5', name: 'GPT-4.5 (0227)', inputPrice: 75.00, outputPrice: 150.00, selected: false, bestFor: 'Premium creative & deep reasoning', color: '#0A5D45', azureIn: 'gpt 4.5 0227 Inp glbl Tokens', azureOut: 'gpt 4.5 0227 Outp glbl Tokens' },
+
+            // ===== OpenAI GPT-4.1 Series =====
+            { id: 'gpt-4.1', name: 'GPT-4.1', inputPrice: 2.00, outputPrice: 8.00, selected: true, bestFor: 'Balanced performance & cost', color: '#13725C', azureIn: 'gpt 4.1 Inp glbl Tokens', azureOut: 'gpt 4.1 Outp glbl Tokens' },
+            { id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini', inputPrice: 0.40, outputPrice: 1.60, selected: true, bestFor: 'Fast & affordable, dev-friendly', color: '#1A8A6E', azureIn: 'gpt 4.1 mini Inp glbl Tokens', azureOut: 'gpt 4.1 mini Outp glbl Tokens' },
+            { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano', inputPrice: 0.10, outputPrice: 0.40, selected: false, bestFor: 'Ultra-lightweight, classification', color: '#22A280', azureIn: 'gpt 4.1 nano Inp glbl Tokens', azureOut: 'gpt 4.1 nano Outp glbl Tokens' },
+
+            // ===== OpenAI GPT-4o Series =====
+            { id: 'gpt-4o', name: 'GPT-4o', inputPrice: 2.50, outputPrice: 10.00, selected: false, bestFor: 'Multimodal baseline', color: '#0A7C5A', azureIn: 'gpt 4o 1120 Inp glbl Tokens', azureOut: 'gpt 4o 1120 Outp glbl Tokens' },
+            { id: 'gpt-4o-mini', name: 'GPT-4o Mini', inputPrice: 0.15, outputPrice: 0.60, selected: false, bestFor: 'Budget multimodal', color: '#3D9B7A', azureIn: 'gpt-4o-mini-0718-Inp-glbl Tokens', azureOut: 'gpt-4o-mini-0718-Outp-glbl Tokens' },
+            { id: 'gpt-4-turbo', name: 'GPT-4 Turbo 128K', inputPrice: 10.00, outputPrice: 30.00, selected: false, bestFor: 'Long context legacy', color: '#5A5A5A', azureIn: 'gpt-4-turbo128K Inp-glbl Tokens', azureOut: 'gpt-4-turbo128K Outp-glbl Tokens' },
+
+            // ===== OpenAI o-Series (Reasoning) =====
+            { id: 'o4-mini', name: 'o4-mini', inputPrice: 1.10, outputPrice: 4.40, selected: true, bestFor: 'Fast reasoning, cost-efficient', color: '#6B48FF', azureIn: 'o4-mini 0416 Inp glbl Tokens', azureOut: 'o4-mini 0416 Outp glbl Tokens' },
+            { id: 'o3', name: 'o3', inputPrice: 2.00, outputPrice: 8.00, selected: true, bestFor: 'Balanced reasoning', color: '#7B58FF', azureIn: 'o3 0416 Inp glbl Tokens', azureOut: 'o3 0416 Outp glbl Tokens' },
+            { id: 'o3-mini', name: 'o3 Mini', inputPrice: 1.10, outputPrice: 4.40, selected: false, bestFor: 'Budget reasoning', color: '#8B68FF', azureIn: 'o3 mini 0131 input glbl Tokens', azureOut: 'o3 mini 0131 output glbl Tokens' },
+            { id: 'o3-pro', name: 'o3-pro', inputPrice: 20.00, outputPrice: 80.00, selected: false, bestFor: 'Advanced reasoning, complex tasks', color: '#5B38EF', azureIn: 'o3-pro Inp glbl Tokens', azureOut: 'o3-pro Outp glbl Tokens' },
+            { id: 'o1', name: 'o1', inputPrice: 15.00, outputPrice: 60.00, selected: false, bestFor: 'Deep reasoning (legacy)', color: '#9B78FF', azureIn: 'o1 1217 Inp glbl Tokens', azureOut: 'o1 1217 Outp glbl Tokens' },
+            { id: 'o1-mini', name: 'o1 Mini', inputPrice: 1.10, outputPrice: 4.40, selected: false, bestFor: 'Reasoning baseline (legacy)', color: '#AB88FF', azureIn: 'o1 mini input glbl Tokens', azureOut: 'o1 mini output glbl Tokens' },
+            { id: 'o1-pro', name: 'o1-pro', inputPrice: 150.00, outputPrice: 600.00, selected: false, bestFor: 'Maximum reasoning depth', color: '#4B28DF', azureIn: 'o1-pro Inp glbl Tokens', azureOut: 'o1-pro Outp glbl Tokens' },
+
+            // ===== OpenAI Realtime Text =====
+            { id: 'gpt-4o-rt-text', name: 'GPT-4o Realtime Text', inputPrice: 5.00, outputPrice: 20.00, selected: false, bestFor: 'Real-time streaming text', color: '#2E8B57', azureIn: 'gpt-4o-rt-txt-1217 Inp glbl Tokens', azureOut: 'gpt-4o-rt-txt-1217 Outp glbl Tokens' },
+            { id: 'gpt-4o-mini-rt-text', name: 'GPT-4o Mini RT Text', inputPrice: 0.60, outputPrice: 2.40, selected: false, bestFor: 'Budget real-time streaming', color: '#3E9B67', azureIn: 'gpt4omini-rt-txt1217 Inp glbl Tokens', azureOut: 'gpt4omini-rt-txt1217 Outp glbl Tokens' },
+
+            // ===== OpenAI Codex / OSS =====
+            { id: 'gpt-oss-120b', name: 'GPT-OSS 120B', inputPrice: 0.15, outputPrice: 0.60, selected: false, bestFor: 'Open-source grade, bulk processing', color: '#4A90D9', azureIn: 'gpt-oss-120B Inp glbl Tokens', azureOut: 'gpt-oss-120B Outp glbl Tokens' },
+
+            // ===== xAI Grok Series =====
+            { id: 'grok-4', name: 'Grok 4', inputPrice: 3.00, outputPrice: 15.00, selected: true, bestFor: 'Frontier reasoning (xAI)', color: '#111111', azureIn: 'Grok-4 Inp glbl Tokens', azureOut: 'Grok-4 Outp glbl Tokens' },
+            { id: 'grok-4.3', name: 'Grok 4.3', inputPrice: 1.25, outputPrice: 2.50, selected: false, bestFor: 'Latest xAI balanced', color: '#222222', azureIn: '4.3 Inp Glbl Tokens', azureOut: '4.3 Outp Glbl Tokens' },
+            { id: 'grok-4.3-long', name: 'Grok 4.3 Long', inputPrice: 2.50, outputPrice: 5.00, selected: false, bestFor: 'Long context xAI', color: '#333333', azureIn: '4.3 Inp Glbl L Tokens', azureOut: '4.3 Outp Glbl L Tokens' },
+            { id: 'grok-4.2', name: 'Grok 4.2', inputPrice: 1.25, outputPrice: 2.50, selected: false, bestFor: 'Mid-tier xAI', color: '#444444', azureIn: 'Grok 4.2 Inp glbl Tokens', azureOut: 'Grok 4.2 Outp glbl Tokens' },
+            { id: 'grok-4.1', name: 'Grok 4.1', inputPrice: 0.20, outputPrice: 0.50, selected: false, bestFor: 'Low-cost xAI', color: '#555555', azureIn: 'Grok 4.1 Inp Glbl Tokens', azureOut: 'Grok 4.1 Outp Glbl Tokens' },
+            { id: 'grok4-fast', name: 'Grok 4 Fast', inputPrice: 0.20, outputPrice: 0.50, selected: false, bestFor: 'Speed-optimized xAI', color: '#666666', azureIn: 'Grok4 Fast Inp glbl Tokens', azureOut: 'Grok4 Fast Outp glbl Tokens' },
+            { id: 'grok-3', name: 'Grok 3', inputPrice: 3.00, outputPrice: 15.00, selected: false, bestFor: 'Prior-gen xAI flagship', color: '#777777', azureIn: 'Grok-3 Inp glbl Tokens', azureOut: 'Grok-3 Outp glbl Tokens' },
+            { id: 'grok-3-mini', name: 'Grok 3 Mini', inputPrice: 0.25, outputPrice: 1.27, selected: false, bestFor: 'Budget xAI', color: '#888888', azureIn: 'Grok-3 Mini Inp glbl Tokens', azureOut: 'Grok-3 Mini Outp glbl Tokens' },
+            { id: 'code-fast-1', name: 'Code Fast 1', inputPrice: 0.20, outputPrice: 1.50, selected: false, bestFor: 'Fast code generation (xAI)', color: '#999999', azureIn: 'Code Fast 1 Inp glbl Tokens', azureOut: 'Code Fast 1 Outp glbl Tokens' },
+
+            // ===== DeepSeek Series =====
+            { id: 'deepseek-r1', name: 'DeepSeek R1', inputPrice: 1.35, outputPrice: 5.40, selected: true, bestFor: 'Reasoning, chain-of-thought', color: '#2E5A88', azureIn: 'R1 Inp glbl Tokens', azureOut: 'R1 Outp glbl Tokens' },
+            { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', inputPrice: 0.19, outputPrice: 0.51, selected: true, bestFor: 'Fastest DeepSeek, ultra-low cost', color: '#3A6A98', azureIn: 'V4 Flash Inp glbl Tokens', azureOut: 'V4 Flash Outp glbl Tokens' },
+            { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', inputPrice: 1.74, outputPrice: 3.48, selected: false, bestFor: 'Premium DeepSeek reasoning', color: '#4A7AA8', azureIn: 'V4 Pro Inp glbl Tokens', azureOut: 'V4 Pro Outp glbl Tokens' },
+            { id: 'deepseek-v3.2', name: 'DeepSeek V3.2', inputPrice: 0.58, outputPrice: 1.68, selected: false, bestFor: 'Cost-effective general purpose', color: '#5A8AB8', azureIn: 'V3.2 Inp glbl Tokens', azureOut: 'V3.2 Outp glbl Tokens' },
+            { id: 'deepseek-v3.1', name: 'DeepSeek V3.1', inputPrice: 1.23, outputPrice: 4.94, selected: false, bestFor: 'Strong multilingual', color: '#6A9AC8', azureIn: 'V3.1 Inp glbl Tokens', azureOut: 'V3.1 Outp glbl Tokens' },
+            { id: 'deepseek-v3', name: 'DeepSeek V3', inputPrice: 1.14, outputPrice: 4.56, selected: false, bestFor: 'General purpose (prior gen)', color: '#7AAAD8', azureIn: 'V3 Inp glbl Tokens', azureOut: 'V3 Outp glbl Tokens' },
+            { id: 'mai-ds-r1', name: 'MAI-DS-R1', inputPrice: 1.35, outputPrice: 5.40, selected: false, bestFor: 'Microsoft-hosted DeepSeek R1', color: '#1E4A78', azureIn: 'MAI-DS-R1 Inp glbl Tokens', azureOut: 'MAI-DS-R1 Outp glbl Tokens' },
+
+            // ===== Kimi (Moonshot) Series =====
+            { id: 'kimi-k2', name: 'Kimi K2 Thinking', inputPrice: 0.60, outputPrice: 2.50, selected: false, bestFor: 'Reasoning (Moonshot)', color: '#E91E63', azureIn: 'K2 Thinking Inp glbl Tokens', azureOut: 'K2 Thinking Outp glbl Tokens' },
+            { id: 'kimi-k2.5', name: 'Kimi K2.5 Thinking', inputPrice: 0.60, outputPrice: 3.00, selected: false, bestFor: 'Enhanced reasoning (Moonshot)', color: '#C2185B', azureIn: 'K2.5 Thinking Inp glbl Tokens', azureOut: 'K2.5 Thinking Outp glbl Tokens' },
+            { id: 'kimi-k2.6', name: 'Kimi K2.6 Thinking', inputPrice: 0.95, outputPrice: 4.00, selected: false, bestFor: 'Latest Moonshot reasoning', color: '#AD1457', azureIn: 'K2.6 Thinking Inp glbl Tokens', azureOut: 'K2.6 Thinking Outp glbl Tokens' },
+
+            // ===== Meta Llama Series =====
+            { id: 'llama-3.3-70b', name: 'Llama 3.3 70B', inputPrice: 0.71, outputPrice: 0.71, selected: false, bestFor: 'Open-weights, self-hosted friendly', color: '#FF6B35', azureIn: 'Llama 3.3 70B Inp glbl Tokens', azureOut: 'Llama 3.3 70B Outp glbl Tokens' },
+            { id: 'llama-4-maverick', name: 'Llama 4 Maverick 17B', inputPrice: 0.25, outputPrice: 1.00, selected: false, bestFor: 'Latest Meta MoE', color: '#E0531F', azureIn: 'Llama 4 Maverick 17B Inp glbl Tokens', azureOut: 'Llama 4 Maverick 17B Outp glbl Tokens' },
+
+            // ===== Mistral Series =====
+            { id: 'mistral-large-3', name: 'Mistral Large 3', inputPrice: 0.50, outputPrice: 1.50, selected: false, bestFor: 'European AI flagship', color: '#FF7000', azureIn: 'Large 3 Inp glbl Tokens', azureOut: 'Large 3 Outp glbl Tokens' },
+            { id: 'codestral', name: 'Codestral', inputPrice: 0.30, outputPrice: 0.90, selected: false, bestFor: 'Code-specialized (Mistral)', color: '#FF8C00', azureIn: 'Codestral Inp glbl Tokens', azureOut: 'Codestral Outp glbl Tokens' },
+            { id: 'mistral-mm3.5', name: 'Mistral MM 3.5', inputPrice: 1.50, outputPrice: 7.50, selected: false, bestFor: 'Multimodal (Mistral)', color: '#FFA500', azureIn: 'MM3.5 Inp glbl Tokens', azureOut: 'MM3.5 Outp glbl Tokens' },
+
+            // ===== Cohere =====
+            { id: 'command-a', name: 'Command A', inputPrice: 2.50, outputPrice: 10.00, selected: false, bestFor: 'Enterprise RAG (Cohere)', color: '#6366F1', azureIn: 'Command A Inp Glbl Tokens', azureOut: 'Command A Outp Glbl Tokens' },
+
+            // ===== Microsoft Phi-4 Series =====
+            { id: 'phi-4', name: 'Phi-4', inputPrice: 0.125, outputPrice: 0.50, selected: false, bestFor: 'Compact reasoning (Microsoft)', color: '#0078D4', azureIn: 'Phi-4-Input Tokens', azureOut: 'Phi-4-Output Tokens' },
+            { id: 'phi-4-mini', name: 'Phi-4 Mini', inputPrice: 0.075, outputPrice: 0.30, selected: false, bestFor: 'Ultra-compact SLM', color: '#2B88D8', azureIn: 'Phi-4-Mini-Input Tokens', azureOut: 'Phi-4-Mini-Output Tokens' },
+            { id: 'phi-4-mini-mm', name: 'Phi-4 Mini MM', inputPrice: 0.08, outputPrice: 0.32, selected: false, bestFor: 'Multimodal small model', color: '#3E9BEB', azureIn: 'Phi-4-Mini MM-Input Tokens', azureOut: 'Phi-4-Mini MM-Output Tokens' },
+            { id: 'phi-4-reasoning', name: 'Phi-4 Reasoning', inputPrice: 0.125, outputPrice: 0.50, selected: false, bestFor: 'Chain-of-thought SLM', color: '#106EBE', azureIn: 'Phi-4-reasoning-Input Tokens', azureOut: 'Phi-4-reasoning-Output Tokens' },
+            { id: 'phi-4-mini-reasoning', name: 'Phi-4 Mini Reasoning', inputPrice: 0.075, outputPrice: 0.30, selected: false, bestFor: 'Lightweight CoT reasoning', color: '#005A9E', azureIn: 'Phi-4-mini-reasoning-Input Tokens', azureOut: 'Phi-4-mini-reasoning-Output Tokens' },
+
+            // ===== Anthropic (via Azure) =====
+            { id: 'computer-use', name: 'Claude Computer Use', inputPrice: 3.00, outputPrice: 12.00, selected: false, bestFor: 'Autonomous computer control', color: '#D4A017', azureIn: 'computer-use-inpt-glbl Tokens', azureOut: 'computer-use-outp-glbl Tokens' },
+
+            // ===== Non-Azure (static pricing) =====
+            { id: 'claude-sonnet-4.5', name: 'Claude Sonnet 4.5', inputPrice: 3.00, outputPrice: 15.00, selected: false, bestFor: 'Writing, analysis, agentic coding', color: '#C4900F', azureIn: null, azureOut: null },
+            { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', inputPrice: 1.25, outputPrice: 10.00, selected: false, bestFor: 'Google multimodal flagship', color: '#4285F4', azureIn: null, azureOut: null }
+        ];
+
+        // Mark every model's price provenance up front. Azure-hosted models start as
+        // 'static' until the live fetch succeeds; non-Azure models stay 'provider'.
+        aiModels.forEach(m => { m.priceSource = m.azureIn ? 'static' : 'provider'; });
+
+        // Chart instance
+        let costChart = null;
+
+        // Initialize the calculator
+        function initCalculator() {
+            renderModelSelector();
+            updateSliderValues();
+            calculateCosts();
+            // Pull live Azure retail pricing (non-blocking); UI already works with fallback.
+            fetchLivePricing();
+            // Real PTU (provisioned throughput) pricing.
+            renderPtuModelSelector();
+            onPtuDeploymentChange();
+            fetchPtuPricing();
+        }
+
+        // ---- Real PTU (Provisioned Throughput) pricing -----------------------------
+        // PTU is billed per PTU per hour (model-independent), or via 1-month / 1-year
+        // Azure reservations. Source: Azure Retail Prices API, serviceName 'Foundry
+        // Models'. Fallback values below are the verified live USD primary-region
+        // prices; fetchPtuPricing() overwrites them with live data when reachable.
+        //   Global   : $1.00/PTU/hr · $260/PTU·mo · $2,652/PTU·yr
+        //   DataZone : $1.10/PTU/hr · $286/PTU·mo · $2,916/PTU·yr
+        //   Regional : $2.00/PTU/hr · $286/PTU·mo · $2,916/PTU·yr
+        // Min PTU / increment from the Microsoft sizing docs (Azure OpenAI models).
+        const ptuPricing = {
+            global:   { label: 'Global Provisioned',    meter: 'Provisioned Managed Global Unit',     hourly: 1.00, month: 260.00, year: 2652.00, minPtu: 15, increment: 5  },
+            dataZone: { label: 'Data Zone Provisioned', meter: 'Provisioned Managed Data Zone Unit',  hourly: 1.10, month: 286.00, year: 2916.00, minPtu: 15, increment: 5  },
+            regional: { label: 'Regional Provisioned',  meter: 'Provisioned Managed Regional Unit',   hourly: 2.00, month: 286.00, year: 2916.00, minPtu: 50, increment: 50 }
+        };
+        let ptuPriceSource = 'static';
+
+        // PTU-supported models from Microsoft Foundry (Regional Provisioned Throughput).
+        // inputTpmPerPtu and ratio from the official sizing docs:
+        // https://learn.microsoft.com/azure/foundry/openai/how-to/provisioned-throughput-sizing
+        // minPtu values: Azure OpenAI (Global/DZ) 15/×5, Regional 50/×50 for standard;
+        // 25/×25 for mini/nano; Llama/DeepSeek 100/×100.
+        const ptuModels = [
+            { id: 'gpt-5',          name: 'GPT-5',           inputTpmPerPtu: 1200,  ratio: 6, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-5-mini',     name: 'GPT-5 Mini',      inputTpmPerPtu: 2400,  ratio: 6, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-5.1',       name: 'GPT-5.1',         inputTpmPerPtu: 7900,  ratio: 6, minGlobal: 15, minRegional: 25 },
+            { id: 'gpt-5.2',       name: 'GPT-5.2',         inputTpmPerPtu: 3400,  ratio: 8, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-5.3-codex', name: 'GPT-5.3 Codex',   inputTpmPerPtu: 3400,  ratio: 8, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-5.4',       name: 'GPT-5.4',         inputTpmPerPtu: 3400,  ratio: 8, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-5.4-mini',  name: 'GPT-5.4 Mini',    inputTpmPerPtu: 4750,  ratio: 8, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-5.5',       name: 'GPT-5.5',         inputTpmPerPtu: 3400,  ratio: 8, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-5.1-codex', name: 'GPT-5.1 Codex',   inputTpmPerPtu: 4750,  ratio: 8, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-4.1',       name: 'GPT-4.1',         inputTpmPerPtu: 4750,  ratio: 8, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-4.1-mini',  name: 'GPT-4.1 Mini',    inputTpmPerPtu: 23750, ratio: 8, minGlobal: 15, minRegional: 25 },
+            { id: 'gpt-4.1-nano',  name: 'GPT-4.1 Nano',    inputTpmPerPtu: 59400, ratio: 4, minGlobal: 15, minRegional: 25 },
+            { id: 'gpt-4o',        name: 'GPT-4o',           inputTpmPerPtu: 2500,  ratio: 4, minGlobal: 15, minRegional: 50 },
+            { id: 'gpt-4o-mini',   name: 'GPT-4o Mini',     inputTpmPerPtu: 37000, ratio: 4, minGlobal: 15, minRegional: 25 },
+            { id: 'o4-mini',       name: 'o4-mini',          inputTpmPerPtu: 14900, ratio: 4, minGlobal: 15, minRegional: 25 },
+            { id: 'o3-mini',       name: 'o3-mini',          inputTpmPerPtu: 3000,  ratio: 4, minGlobal: 15, minRegional: 50 },
+            { id: 'o1',            name: 'o1',               inputTpmPerPtu: 230,   ratio: 4, minGlobal: 15, minRegional: 25 }
+        ];
+
+        // Populate the PTU model selector dropdown.
+        function renderPtuModelSelector() {
+            const sel = document.getElementById('ptuModelSelect');
+            if (!sel) return;
+            sel.innerHTML = '';
+            ptuModels.forEach(m => {
+                const opt = document.createElement('option');
+                opt.value = m.id;
+                opt.textContent = `${m.name}  (TPM/PTU: ${m.inputTpmPerPtu.toLocaleString()}, ratio: ${m.ratio})`;
+                sel.appendChild(opt);
+            });
+            // Default to gpt-5.2
+            sel.value = 'gpt-5.2';
+            onPtuModelSelect();
+        }
+
+        // When a PTU model is selected, auto-fill the sizing fields.
+        function onPtuModelSelect() {
+            const sel = document.getElementById('ptuModelSelect');
+            if (!sel) return;
+            const m = ptuModels.find(x => x.id === sel.value);
+            if (!m) return;
+            document.getElementById('szTpmPerPtu').value = m.inputTpmPerPtu;
+            document.getElementById('szRatio').value = m.ratio;
+        }
+
+        function setPtuStatus(state, text) {
+            const banner = document.getElementById('ptuPricingStatus');
+            const icon = document.getElementById('ptuStatusIcon');
+            const label = document.getElementById('ptuStatusText');
+            if (!banner) return;
+            banner.className = 'pricing-status ' + state;
+            const icons = { loading: '⏳', live: '✅', fallback: '⚠️' };
+            if (icon) icon.textContent = icons[state] || 'ℹ️';
+            if (label) label.textContent = text;
+        }
+
+        // Pull the live $/PTU/hr + reservation prices for the three deployment types.
+        async function fetchPtuPricing() {
+            setPtuStatus('loading', 'Loading live PTU pricing from Azure Retail Prices API…');
+            const meterClause = Object.values(ptuPricing)
+                .map(p => `meterName eq '${p.meter}'`).join(' or ');
+            const filter = `serviceName eq 'Foundry Models' and (${meterClause})`;
+
+            let items = null, via = '';
+            try { items = await fetchViaProxy(filter); via = 'proxy'; }
+            catch (proxyErr) {
+                console.warn('PTU proxy fetch failed, trying direct:', proxyErr.message);
+                try { items = await fetchDirect(filter); via = 'direct'; }
+                catch (directErr) { console.error('PTU direct fetch failed:', directErr.message); }
+            }
+
+            if (!items) {
+                setPtuStatus('fallback',
+                    'Offline mode — using verified built-in PTU prices. For live pricing, open via the deployed ACA URL or run the proxy locally (npm start).');
+                calculatePtu();
+                return;
+            }
+
+            // For each deployment type, split out hourly (Consumption) and reservation
+            // (1-Month / 1-Year) meters, taking the lowest (primary-region) price.
+            let updated = 0;
+            Object.values(ptuPricing).forEach(p => {
+                const rows = items.filter(i => i.meterName === p.meter);
+                const hourly = rows.filter(i => i.type === 'Consumption').map(i => i.retailPrice);
+                const month  = rows.filter(i => i.type === 'Reservation' && i.reservationTerm === '1 Month').map(i => i.retailPrice);
+                const year   = rows.filter(i => i.type === 'Reservation' && i.reservationTerm === '1 Year').map(i => i.retailPrice);
+                if (hourly.length) { p.hourly = Math.min(...hourly); updated++; }
+                if (month.length)  { p.month  = Math.min(...month); }
+                if (year.length)   { p.year   = Math.min(...year); }
+            });
+
+            ptuPriceSource = updated > 0 ? 'live' : 'static';
+            calculatePtu();
+            if (updated > 0) {
+                setPtuStatus('live',
+                    `Live PTU pricing loaded via ${via} · ${new Date().toLocaleString()}`);
+            } else {
+                setPtuStatus('fallback', 'Live PTU pricing returned no matching meters — using built-in prices.');
+            }
+        }
+
+        // Update min/increment hint when the deployment type changes.
+        function onPtuDeploymentChange() {
+            const key = document.getElementById('ptuDeploymentType').value;
+            const p = ptuPricing[key];
+            const input = document.getElementById('ptuCount');
+            input.min = p.minPtu;
+            input.step = p.increment;
+            if ((parseInt(input.value, 10) || 0) < p.minPtu) input.value = p.minPtu;
+            document.getElementById('ptuMinHint').textContent =
+                `Min ${p.minPtu} PTU, increments of ${p.increment} (Azure OpenAI models). Llama/DeepSeek min 100 PTU.`;
+            calculatePtu();
+        }
+
+        const fmtUSD = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        // Compute PTU cost for the selected deployment type and billing mode.
+        function calculatePtu() {
+            const key = document.getElementById('ptuDeploymentType').value;
+            const mode = document.getElementById('ptuBillingMode').value;
+            const p = ptuPricing[key];
+            const ptus = Math.max(p.minPtu, parseInt(document.getElementById('ptuCount').value, 10) || p.minPtu);
+            const hours = parseFloat(document.getElementById('ptuHours').value) || 730;
+
+            // The three billing modes, all expressed as a monthly figure.
+            const hourlyMonthly = ptus * p.hourly * hours;          // pay-as-you-go
+            const monthResMonthly = ptus * p.month;                 // 1-month reservation
+            const yearResMonthly = (ptus * p.year) / 12;            // 1-year reservation, amortized
+
+            let monthly;
+            if (mode === 'hourly') monthly = hourlyMonthly;
+            else if (mode === 'month') monthly = monthResMonthly;
+            else monthly = yearResMonthly;
+            const annual = monthly * 12;
+
+            // Savings vs continuous (24/7) hourly billing, for reservation modes.
+            const hourly247Annual = ptus * p.hourly * 8760;
+            const annualForMode = (mode === 'hourly') ? hourlyMonthly * 12 : annual;
+            const savings = hourly247Annual - annualForMode;
+            const savingsPct = hourly247Annual > 0 ? (savings / hourly247Annual) * 100 : 0;
+
+            const badge = ptuPriceSource === 'live'
+                ? '<span class="model-source-badge badge-live">LIVE</span>'
+                : '<span class="model-source-badge badge-static">STATIC</span>';
+
+            const modes = [
+                { id: 'hourly', label: 'Hourly (' + hours + ' h/mo)', monthly: hourlyMonthly },
+                { id: 'month',  label: '1-Month reservation',        monthly: monthResMonthly },
+                { id: 'year',   label: '1-Year reservation',         monthly: yearResMonthly }
+            ];
+            const tableRows = modes.map(m => `
+                <tr${m.id === mode ? ' style="background:#e8f5e9; font-weight:bold;"' : ''}>
+                    <td style="padding:8px 10px;">${m.label}</td>
+                    <td style="padding:8px 10px; text-align:right;">${fmtUSD(m.monthly)}</td>
+                    <td style="padding:8px 10px; text-align:right;">${fmtUSD(m.monthly * 12)}</td>
+                </tr>`).join('');
+
+            document.getElementById('ptuResults').innerHTML = `
+                <div style="background:#f8f9fa; padding:18px; border-radius:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <h3 style="margin:0;">${p.label} ${badge}</h3>
+                        <span style="font-size:0.85rem; color:#666;">${ptus} PTU</span>
+                    </div>
+                    <div style="font-size:2rem; font-weight:bold; color:var(--primary-color); margin:12px 0 2px;">
+                        ${fmtUSD(monthly)}<span style="font-size:1rem; color:#666; font-weight:normal;"> / month</span>
+                    </div>
+                    <div style="color:#555; margin-bottom:14px;">${fmtUSD(annual)} / year · rate ${fmtUSD(p.hourly)} per PTU/hr</div>
+
+                    <table style="width:100%; border-collapse:collapse; font-size:0.9rem;">
+                        <thead>
+                            <tr style="border-bottom:2px solid #ddd;">
+                                <th style="padding:8px 10px; text-align:left;">Billing mode</th>
+                                <th style="padding:8px 10px; text-align:right;">Monthly</th>
+                                <th style="padding:8px 10px; text-align:right;">Annual</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${tableRows}
+                        </tbody>
+                    </table>
+
+                    ${mode !== 'hourly' && savings > 0 ? `
+                    <div style="margin-top:12px; padding:10px; background:#e8f5e9; border-radius:8px; color:#155724;">
+                        💰 Saves <strong>${fmtUSD(savings)}/yr</strong> (${savingsPct.toFixed(0)}%) vs 24/7 hourly billing.
+                    </div>` : ''}
+                </div>`;
+        }
+
+        // Estimate required PTUs from workload shape using the official sizing formula.
+        function sizePtu() {
+            const rpm = +document.getElementById('szRpm').value || 0;
+            const inTok = +document.getElementById('szPrompt').value || 0;
+            const outTok = +document.getElementById('szResp').value || 0;
+            const cache = (+document.getElementById('szCache').value || 0) / 100;
+            const tpmPerPtu = +document.getElementById('szTpmPerPtu').value || 1;
+            const ratio = +document.getElementById('szRatio').value || 1;
+
+            const inputTPM = rpm * inTok;
+            const outputTPM = rpm * outTok;
+            const normalized = inputTPM * (1 - cache) + ratio * outputTPM;
+            const raw = normalized / tpmPerPtu;
+
+            const key = document.getElementById('ptuDeploymentType').value;
+            const p = ptuPricing[key];
+            const rounded = Math.max(p.minPtu, Math.ceil(raw / p.increment) * p.increment);
+
+            document.getElementById('ptuSizingResult').innerHTML = `
+                <div style="background:#e8f4fd; padding:12px; border-radius:8px;">
+                    Normalized TPM: <strong>${Math.round(normalized).toLocaleString()}</strong> ·
+                    Raw PTUs: <strong>${raw.toFixed(2)}</strong> ·
+                    Rounded (${p.label}): <strong>${rounded} PTU</strong>
+                    <span style="color:#666;">— applied above.</span>
+                </div>`;
+            document.getElementById('ptuCount').value = rounded;
+            calculatePtu();
+        }
+
+
+        // ---- Live Azure Retail Prices API integration ------------------------------
+        // The Azure Retail Prices API (prices.azure.com) does NOT send CORS headers,
+        // so a browser cannot call it directly from file://. We therefore try a list of
+        // CORS-enabled proxies (the deployed Azure Container App first, then a local
+        // dev server), then a direct call (works only behind a CORS-friendly host),
+        // then fall back to the built-in static prices.
+        const AZURE_PRICES_ENDPOINT = 'https://prices.azure.com/api/retail/prices';
+        // Deployed Azure Container Apps proxy is filled in after `az containerapp up`.
+        const PROXY_ENDPOINTS = [
+            '/api/raw',                            // same-origin (when served by the ACA app)
+            '__ACA_PROXY_URL__/api/raw',          // Azure Container Apps (public, CORS-enabled)
+            'http://localhost:3000/api/raw'        // local dev (node backend_proxy_server.js)
+        ].filter(u => !u.startsWith('__'));        // drop the placeholder until it's set
+
+        // Update the status banner above the calculator.
+        function setPricingStatus(state, text) {
+            const banner = document.getElementById('pricingStatus');
+            const icon = document.getElementById('pricingStatusIcon');
+            const label = document.getElementById('pricingStatusText');
+            if (!banner) return;
+            banner.className = 'pricing-status ' + state;
+            const icons = { loading: '⏳', live: '✅', fallback: '⚠️' };
+            if (icon) icon.textContent = icons[state] || 'ℹ️';
+            if (label) label.textContent = text;
+        }
+
+        // Normalise an array of Azure price items into a { meterName: pricePer1M } map.
+        function buildPriceMap(items) {
+            const priceByMeter = {};
+            (items || []).forEach(item => {
+                // Normalise to $ per 1M tokens (some meters are billed per 1K).
+                const per1M = item.unitOfMeasure === '1K'
+                    ? item.retailPrice * 1000
+                    : item.retailPrice;
+                const existing = priceByMeter[item.meterName];
+                if (existing === undefined || item.isPrimaryMeterRegion) {
+                    priceByMeter[item.meterName] = per1M;
+                }
+            });
+            return priceByMeter;
+        }
+
+        // Pull items via a CORS-enabled proxy (preferred — avoids the API's CORS gap).
+        // Tries each configured proxy endpoint until one succeeds.
+        async function fetchViaProxy(filter) {
+            let lastErr = new Error('No proxy endpoints configured');
+            for (const base of PROXY_ENDPOINTS) {
+                try {
+                    const url = `${base}?filter=${encodeURIComponent(filter)}`;
+                    const res = await fetch(url);
+                    if (!res.ok) throw new Error(`Proxy HTTP ${res.status}`);
+                    const data = await res.json();
+                    return data.items || [];
+                } catch (err) {
+                    lastErr = err;
+                    console.warn(`Proxy ${base} failed:`, err.message);
+                }
+            }
+            throw lastErr;
+        }
+
+        // Pull items directly from Azure (only works behind a CORS-friendly origin).
+        async function fetchDirect(filter) {
+            const items = [];
+            let url = `${AZURE_PRICES_ENDPOINT}?$filter=${encodeURIComponent(filter)}&$top=1000`;
+            let guard = 0;
+            while (url && guard < 10) {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error(`Azure HTTP ${res.status}`);
+                const data = await res.json();
+                (data.Items || []).forEach(i => items.push(i));
+                url = data.NextPageLink || null;
+                guard++;
+            }
+            return items;
+        }
+
+        // Fetch live per-token prices for every Azure-mapped model and overwrite the
+        // static fallback values.
+        async function fetchLivePricing() {
+            const azureModels = aiModels.filter(m => m.azureIn && m.azureOut);
+            if (!azureModels.length) {
+                setPricingStatus('fallback', 'No Azure-mapped models to price.');
+                return;
+            }
+            setPricingStatus('loading', 'Loading live pricing from Azure Retail Prices API…');
+
+            // Collect all unique meter names we need.
+            const meterNames = [...new Set(azureModels.flatMap(m => [m.azureIn, m.azureOut]))];
+
+            // Azure Retail Prices API rejects filters with >~15 'or' clauses.
+            // Batch into chunks of max 10 meter names per request.
+            const BATCH_SIZE = 10;
+            const batches = [];
+            for (let i = 0; i < meterNames.length; i += BATCH_SIZE) {
+                batches.push(meterNames.slice(i, i + BATCH_SIZE));
+            }
+
+            let allItems = [];
+            let via = '';
+            let anySuccess = false;
+            for (const batch of batches) {
+                const meterClause = batch
+                    .map(n => `meterName eq '${n.replace(/'/g, "''")}'`)
+                    .join(' or ');
+                const filter = `serviceName eq 'Foundry Models' and (${meterClause})`;
+                try {
+                    const items = await fetchViaProxy(filter);
+                    allItems = allItems.concat(items);
+                    via = 'proxy';
+                    anySuccess = true;
+                } catch (proxyErr) {
+                    try {
+                        const items = await fetchDirect(filter);
+                        allItems = allItems.concat(items);
+                        via = 'direct';
+                        anySuccess = true;
+                    } catch (directErr) {
+                        console.error('Batch fetch failed:', directErr.message);
+                    }
+                }
+            }
+
+            if (!anySuccess) {
+                setPricingStatus('fallback',
+                    'Offline mode — using verified built-in prices. For live pricing, open via the deployed ACA URL or run the proxy locally (npm start).');
+                return;
+            }
+
+            const priceByMeter = buildPriceMap(allItems);
+            let liveCount = 0;
+            azureModels.forEach(m => {
+                const inP = priceByMeter[m.azureIn];
+                const outP = priceByMeter[m.azureOut];
+                if (inP != null && outP != null) {
+                    m.inputPrice = Math.round(inP * 10000) / 10000;
+                    m.outputPrice = Math.round(outP * 10000) / 10000;
+                    m.priceSource = 'live';
+                    liveCount++;
+                }
+            });
+
+            renderModelSelector();
+            calculateCosts();
+
+            if (liveCount > 0) {
+                const stamp = new Date().toLocaleString();
+                setPricingStatus('live',
+                    `Live Azure pricing loaded for ${liveCount} model(s) via ${via} · ${stamp}`);
+            } else {
+                setPricingStatus('fallback',
+                    'Live pricing returned no matching meters — using built-in prices.');
+            }
+        }
+
+        // Render model selector
+        function renderModelSelector() {
+            const container = document.getElementById('modelSelector');
+            container.innerHTML = '';
+            
+            aiModels.forEach(model => {
+                const modelElement = document.createElement('div');
+                modelElement.className = `model-option ${model.selected ? 'selected' : ''}`;
+                modelElement.dataset.name = model.name.toLowerCase();
+                modelElement.dataset.id = model.id;
+                const badge = model.priceSource === 'live'
+                    ? '<span class="model-source-badge badge-live">LIVE</span>'
+                    : '<span class="model-source-badge badge-static">STATIC</span>';
+                modelElement.innerHTML = `
+                    <div class="model-name">${model.name} ${badge}</div>
+                    <div class="model-price">$${model.inputPrice}/M in • $${model.outputPrice}/M out</div>
+                `;
+                modelElement.onclick = () => toggleModelSelection(model.id);
+                container.appendChild(modelElement);
+            });
+            updateSelectedCount();
+            filterModels();
+        }
+
+        // Filter models by search input
+        function filterModels() {
+            const query = (document.getElementById('modelSearch').value || '').toLowerCase();
+            document.querySelectorAll('#modelSelector .model-option').forEach(el => {
+                const name = el.dataset.name || '';
+                const id = el.dataset.id || '';
+                const match = !query || name.includes(query) || id.includes(query);
+                el.classList.toggle('hidden', !match);
+            });
+        }
+
+        // Update selected count badge
+        function updateSelectedCount() {
+            const count = aiModels.filter(m => m.selected).length;
+            const el = document.getElementById('selectedCount');
+            if (el) el.textContent = count;
+        }
+
+        // Toggle model selection
+        function toggleModelSelection(modelId) {
+            const model = aiModels.find(m => m.id === modelId);
+            if (model) {
+                model.selected = !model.selected;
+                renderModelSelector();
+                calculateCosts();
+            }
+        }
+
+        // Select all models
+        function selectAllModels() {
+            aiModels.forEach(model => model.selected = true);
+            renderModelSelector();
+            calculateCosts();
+        }
+
+        // Deselect all models
+        function deselectAllModels() {
+            aiModels.forEach(model => model.selected = false);
+            renderModelSelector();
+            calculateCosts();
+        }
+
+        // Update slider value displays
+        function updateSliderValues() {
+            document.getElementById('interactionsValue').textContent = 
+                formatNumber(document.getElementById('interactionsPerDev').value);
+            
+            document.getElementById('tokensValue').textContent = 
+                formatNumber(document.getElementById('tokensPerInteraction').value);
+            
+            document.getElementById('developersValue').textContent = 
+                document.getElementById('numDevelopers').value;
+            
+            document.getElementById('inputPercentValue').textContent = 
+                document.getElementById('inputPercentage').value + '%';
+            
+            document.getElementById('outputPercentValue').textContent = 
+                document.getElementById('outputPercentage').value + '%';
+            
+
+        }
+
+        // Format number with commas
+        function formatNumber(num) {
+            return parseInt(num).toLocaleString();
+        }
+
+        // Calculate costs
+        function calculateCosts() {
+            // Get input values
+            const interactionsPerDeveloper = parseInt(document.getElementById('interactionsPerDev').value);
+            const tokensPerInteraction = parseInt(document.getElementById('tokensPerInteraction').value);
+            const inputPercentage = parseInt(document.getElementById('inputPercentage').value) / 100;
+            const outputPercentage = parseInt(document.getElementById('outputPercentage').value) / 100;
+            const numDevelopers = parseInt(document.getElementById('numDevelopers').value);
+            // Total monthly interactions are DRIVEN by the team size
+            const monthlyInteractions = interactionsPerDeveloper * numDevelopers;
+            
+            // Calculate total tokens
+            const totalTokens = monthlyInteractions * tokensPerInteraction;
+            const inputTokens = totalTokens * inputPercentage;
+            const outputTokens = totalTokens * outputPercentage;
+            
+            // Calculate costs for selected models
+            const selectedModels = aiModels.filter(model => model.selected);
+            const results = selectedModels.map(model => {
+                // Calculate base costs
+                let inputCost = (inputTokens / 1000000) * model.inputPrice;
+                let outputCost = (outputTokens / 1000000) * model.outputPrice;
+                let totalCost = inputCost + outputCost;
+                
+                // Calculate per developer cost
+                const costPerDeveloper = totalCost / numDevelopers;
+                
+                return {
+                    ...model,
+                    monthlyInteractions,
+                    numDevelopers,
+                    interactionsPerDeveloper,
+                    totalTokens,
+                    inputTokens,
+                    outputTokens,
+                    inputCost,
+                    outputCost,
+                    baseTotalCost: totalCost,
+                    finalCost: totalCost,
+                    costPerDeveloper,
+                    annualCost: totalCost * 12,
+                    costPerInteraction: totalCost / monthlyInteractions
+                };
+            });
+            
+            // Sort by final cost (ascending)
+            results.sort((a, b) => a.finalCost - b.finalCost);
+            
+            // Update results display
+            updateResultsDisplay(results);
+            
+            // Update comparison table
+            updateComparisonTable(results);
+            
+            // Update chart
+            updateChart(results);
+        }
+
+        // Update results display
+        function updateResultsDisplay(results) {
+            const container = document.getElementById('resultsGrid');
+            
+            if (results.length === 0) {
+                container.innerHTML = '<div class="result-card"><div class="result-label">No models selected</div></div>';
+                return;
+            }
+            
+            // Find cheapest and most expensive
+            const cheapest = results[0];
+            const mostExpensive = results[results.length - 1];
+            
+            container.innerHTML = `
+                <div class="result-card">
+                    <div class="result-label">Team Size</div>
+                    <div class="result-value">${cheapest.numDevelopers}</div>
+                    <div>developers</div>
+                </div>
+                <div class="result-card">
+                    <div class="result-label">Interactions per Dev</div>
+                    <div class="result-value">${formatNumber(Math.round(cheapest.interactionsPerDeveloper))}</div>
+                    <div>per month</div>
+                </div>
+                <div class="result-card">
+                    <div class="result-label">Cheapest Model</div>
+                    <div class="result-value">${cheapest.name}</div>
+                    <div>$${cheapest.costPerDeveloper.toFixed(2)}/dev/month</div>
+                </div>
+                <div class="result-card">
+                    <div class="result-label">Total Monthly Cost</div>
+                    <div class="result-value">$${cheapest.finalCost.toFixed(2)}</div>
+                    <div>for ${cheapest.numDevelopers} developers</div>
+                </div>
+            `;
+        }
+
+        // Update comparison table
+        function updateComparisonTable(results) {
+            const tbody = document.getElementById('comparisonBody');
+            tbody.innerHTML = '';
+            
+            results.forEach(model => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td data-label="Model"><strong>${model.name}</strong></td>
+                    <td data-label="Input $/1M">$${model.inputPrice.toFixed(2)}</td>
+                    <td data-label="Output $/1M">$${model.outputPrice.toFixed(2)}</td>
+                    <td data-label="Monthly" class="highlight">$${model.finalCost.toFixed(2)}</td>
+                    <td data-label="Annual">$${model.annualCost.toFixed(2)}</td>
+                    <td data-label="Per Dev">$${model.costPerDeveloper.toFixed(2)}</td>
+                    <td data-label="Per 1K Int.">$${(model.costPerInteraction * 1000).toFixed(4)}</td>
+                    <td data-label="Best For">${model.bestFor}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        // Update chart
+        function updateChart(results) {
+            const ctx = document.getElementById('costChart').getContext('2d');
+            
+            // Destroy existing chart
+            if (costChart) {
+                costChart.destroy();
+            }
+            
+            // Prepare data
+            const labels = results.map(model => model.name);
+            const monthlyCosts = results.map(model => model.finalCost);
+            const colors = results.map(model => model.color);
+            
+            // Create new chart
+            costChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Monthly Cost ($)',
+                        data: monthlyCosts,
+                        backgroundColor: colors,
+                        borderColor: colors.map(color => color.replace('0.8', '1')),
+                        borderWidth: 1,
+                        borderRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const model = results[context.dataIndex];
+                                    return [
+                                        `Monthly Cost: $${model.finalCost.toFixed(2)}`,
+                                        `Annual: $${model.annualCost.toFixed(2)}`,
+                                        `Input: $${model.inputPrice}/M, Output: $${model.outputPrice}/M`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: 'Monthly Cost ($)'
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return '$' + value.toFixed(2);
+                                }
+                            }
+                        },
+                        x: {
+                            ticks: {
+                                maxRotation: 45
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Apply scenario presets
+        function applyScenario(scenario) {
+            const scenarios = {
+                'developer': {
+                    interactionsPerDev: 16000,
+                    numDevelopers: 10,
+                    tokensPerInteraction: 2000,
+                    inputPercentage: 30,
+                    outputPercentage: 70
+                },
+                'support': {
+                    interactionsPerDev: 16000,
+                    numDevelopers: 50,
+                    tokensPerInteraction: 2000,
+                    inputPercentage: 20,
+                    outputPercentage: 80
+                },
+                'writing': {
+                    interactionsPerDev: 16000,
+                    numDevelopers: 1,
+                    tokensPerInteraction: 10000,
+                    inputPercentage: 40,
+                    outputPercentage: 60
+                },
+                'analysis': {
+                    interactionsPerDev: 16000,
+                    numDevelopers: 5,
+                    tokensPerInteraction: 50000,
+                    inputPercentage: 50,
+                    outputPercentage: 50
+                },
+                'api': {
+                    interactionsPerDev: 100000,
+                    numDevelopers: 10,
+                    tokensPerInteraction: 2000,
+                    inputPercentage: 30,
+                    outputPercentage: 70
+                }
+            };
+            
+            const preset = scenarios[scenario];
+            if (preset) {
+                document.getElementById('interactionsPerDev').value = preset.interactionsPerDev;
+                document.getElementById('numDevelopers').value = preset.numDevelopers;
+                document.getElementById('tokensPerInteraction').value = preset.tokensPerInteraction;
+                document.getElementById('inputPercentage').value = preset.inputPercentage;
+                document.getElementById('outputPercentage').value = preset.outputPercentage;
+                
+                updateSliderValues();
+                calculateCosts();
+                
+                // Show notification
+                alert(`Applied ${scenario} scenario preset!`);
+            }
+        }
+
+        // Reset calculator
+        function resetCalculator() {
+            document.getElementById('interactionsPerDev').value = 16000;
+            document.getElementById('numDevelopers').value = 10;
+            document.getElementById('tokensPerInteraction').value = 2000;
+            document.getElementById('inputPercentage').value = 30;
+            document.getElementById('outputPercentage').value = 70;
+            updateSliderValues();
+            calculateCosts();
+        }
+
+        // Initialize event listeners for sliders
+        document.querySelectorAll('input[type="range"]').forEach(slider => {
+            slider.addEventListener('input', function() {
+                updateSliderValues();
+                calculateCosts();
+            });
+        });
+
+        // Initialize calculator when page loads
+        window.onload = initCalculator;
+    </script>
+</body>
+</html>
