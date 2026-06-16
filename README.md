@@ -2,6 +2,8 @@
 
 A self-contained web application that calculates and compares costs for Azure OpenAI models using both **Per-Token (Pay-As-You-Go)** and **Provisioned Throughput Unit (PTU)** pricing. Live pricing is fetched from the [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices).
 
+**Live Demo**: [https://aicalculator.contoso.day](https://aicalculator.contoso.day/)
+
 ![Calculator Screenshot](docs/screenshot.png)
 
 ## Features
@@ -16,26 +18,150 @@ A self-contained web application that calculates and compares costs for Azure Op
 
 ## Architecture
 
+### System Overview
+
+The application follows a **client → proxy → API** pattern. The browser-based calculator UI communicates with an Express.js CORS proxy, which in turn fetches live pricing data from Microsoft's public Azure Retail Prices API.
+
+```mermaid
+graph LR
+    subgraph Client["🌐 Browser"]
+        UI["Calculator UI<br/>(Single-page HTML)"]
+    end
+
+    subgraph ACA["☁️ Azure Container Apps"]
+        direction TB
+        Proxy["Express.js Proxy<br/>server.js"]
+        Cache["NodeCache<br/>(5-min TTL)"]
+        RL["Rate Limiter<br/>(100 req/15min)"]
+        Proxy --> Cache
+        Proxy --> RL
+    end
+
+    subgraph Azure["🔵 Microsoft"]
+        API["Azure Retail Prices API<br/>prices.azure.com<br/>(public, no auth)"]
+    end
+
+    subgraph DNS["🌍 DNS / TLS"]
+        CF["Cloudflare DNS"]
+        Cert["Azure Managed<br/>TLS Certificate"]
+    end
+
+    UI -->|"HTTPS GET /api/raw?filter=..."| Proxy
+    Proxy -->|"GET /api/retail/prices"| API
+    CF -->|"CNAME → ACA FQDN"| ACA
+    Cert -.->|"Auto-renew"| ACA
+
+    style Client fill:#e8f4fd,stroke:#1976d2
+    style ACA fill:#e8f5e9,stroke:#388e3c
+    style Azure fill:#fff3e0,stroke:#f57c00
+    style DNS fill:#f3e5f5,stroke:#7b1fa2
 ```
-┌─────────────────────────────────────────────────────┐
-│  Browser (ai_ptu_calculator.html)                   │
-│  - Model selector, cost params, comparison table    │
-└───────────────┬─────────────────────────────────────┘
-                │ GET /api/raw?filter=...
-                ▼
-┌─────────────────────────────────────────────────────┐
-│  Express Proxy (server.js)                          │
-│  - CORS enabled                                     │
-│  - 5-min NodeCache                                  │
-│  - Rate limiter (100/15min)                         │
-│  - Serves static UI from /public                    │
-└───────────────┬─────────────────────────────────────┘
-                │ GET https://prices.azure.com/api/retail/prices
-                ▼
-┌─────────────────────────────────────────────────────┐
-│  Azure Retail Prices API (public, no auth needed)   │
-└─────────────────────────────────────────────────────┘
+
+### Why a CORS Proxy?
+
+The Azure Retail Prices API (`prices.azure.com`) does not set `Access-Control-Allow-Origin` headers, so browsers block direct `fetch()` calls from a client-side app. The Express proxy solves this by:
+
+1. **Adding CORS headers** — Allows any origin to call `/api/raw`
+2. **Caching responses** — 5-minute TTL reduces redundant API calls (pricing data rarely changes intra-day)
+3. **Rate limiting** — Protects the upstream API from abuse (100 requests per 15 min per IP)
+4. **Pagination handling** — Follows `NextPageLink` to fetch all matching SKUs in one call
+
+### Request Flow (Sequence)
+
+```mermaid
+sequenceDiagram
+    participant User as 👤 User
+    participant Browser as 🌐 Browser
+    participant Proxy as ⚙️ Express Proxy
+    participant Cache as 💾 NodeCache
+    participant API as 🔵 Azure Prices API
+
+    User->>Browser: Select models & parameters
+    Browser->>Proxy: GET /api/raw?filter=serviceName eq 'Azure OpenAI Service'
+    
+    alt Cache HIT
+        Proxy->>Cache: Check cache key
+        Cache-->>Proxy: Return cached response
+        Proxy-->>Browser: 200 OK (cached data)
+    else Cache MISS
+        Proxy->>Cache: Check cache key
+        Cache-->>Proxy: null
+        Proxy->>API: GET https://prices.azure.com/api/retail/prices?$filter=...
+        API-->>Proxy: { Items: [...], NextPageLink: "..." }
+        
+        loop While NextPageLink exists
+            Proxy->>API: GET NextPageLink
+            API-->>Proxy: { Items: [...], NextPageLink: ... }
+        end
+        
+        Proxy->>Cache: Store (TTL = 5 min)
+        Proxy-->>Browser: 200 OK (all items)
+    end
+    
+    Browser->>Browser: Calculate Per-Token & PTU costs
+    Browser->>User: Render comparison table
 ```
+
+### Deployment Architecture
+
+```mermaid
+graph TB
+    subgraph Dev["👨‍💻 Developer Machine"]
+        Code["Source Code"]
+        Docker["Dockerfile"]
+    end
+
+    subgraph ACR["📦 Azure Container Registry"]
+        Image["pricing-proxy:v9<br/>node:20-alpine"]
+    end
+
+    subgraph ACAEnv["☁️ Container Apps Environment"]
+        direction TB
+        App["ai-calculator<br/>0.25 vCPU / 0.5 GiB"]
+        Ingress["External Ingress<br/>Port 3000"]
+        Scale["Autoscale<br/>0 → 3 replicas"]
+        App --- Ingress
+        App --- Scale
+    end
+
+    subgraph Internet["🌍 Internet"]
+        Domain["aicalculator.contoso.day"]
+        Users["End Users"]
+    end
+
+    Code -->|"az acr build"| ACR
+    ACR -->|"Image pull"| ACAEnv
+    Domain -->|"CNAME + TLS"| Ingress
+    Users -->|"HTTPS"| Domain
+
+    style Dev fill:#fce4ec,stroke:#c62828
+    style ACR fill:#e3f2fd,stroke:#1565c0
+    style ACAEnv fill:#e8f5e9,stroke:#2e7d32
+    style Internet fill:#fff8e1,stroke:#f9a825
+```
+
+### Component Details
+
+| Component | Technology | Purpose |
+|-----------|-----------|---------|
+| **Calculator UI** | Vanilla HTML/CSS/JS | Single-file app with 54+ model cards, sliders, search, side-by-side comparison |
+| **Express Proxy** | Node.js 20 + Express 4.18 | CORS proxy, caching, rate limiting, static file serving |
+| **NodeCache** | `node-cache` (in-memory) | 5-min TTL cache to reduce upstream API calls |
+| **Rate Limiter** | `express-rate-limit` | 100 requests / 15 min per IP |
+| **Container** | `node:20-alpine` Docker | Minimal ~180 MB image |
+| **Hosting** | Azure Container Apps | Serverless containers, scale-to-zero, managed TLS |
+| **DNS** | Cloudflare | DNS proxy, CNAME to ACA FQDN |
+| **Pricing Source** | Azure Retail Prices API | Public REST API, no auth required |
+
+### Design Decisions
+
+| Decision | Rationale |
+|----------|-----------|
+| **Single HTML file for UI** | Zero build step, instant deploy, no framework overhead |
+| **In-memory cache (not Redis)** | Simple deployment, single-replica is sufficient for this workload |
+| **Scale-to-zero** | Cost = ~$0/mo when idle; container cold-starts in ~2s |
+| **No authentication** | Public tool — pricing data is already public |
+| **Proxy instead of direct API** | Browser CORS restriction; also enables caching & rate-limiting |
 
 ## Quick Start (Local)
 
