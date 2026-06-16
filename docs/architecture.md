@@ -1,4 +1,17 @@
+---
+title: "Architecture"
+nav_order: 4
+description: "Detailed system architecture and design decisions"
+permalink: /architecture/
+---
+
 # Architecture
+{: .fs-8 }
+
+Detailed technical architecture of the AI Model Cost Calculator.
+{: .fs-5 .fw-300 }
+
+---
 
 ## System Overview
 
@@ -135,3 +148,47 @@ sequenceDiagram
 | Hosting | Azure Container Apps | Serverless containers, scale 0→3, managed SSL |
 | DNS/CDN | Cloudflare | DNS resolution, optional edge caching |
 | Image Store | Azure Container Registry | Container image storage and build |
+
+---
+
+## Design Decisions
+
+| Decision | Choice | Rationale |
+|----------|--------|-----------|
+| UI approach | Single HTML file | No build step, instant deploys, easy to modify |
+| Server runtime | Node 20 Alpine | Lightweight (~50MB), fast startup for scale-to-zero |
+| Cache layer | In-memory NodeCache | No external dependencies, sufficient for single-instance |
+| Authentication | None required | Azure Retail Prices API is public |
+| Hosting | Container Apps (Consumption) | Scale-to-zero = ~$0 when idle |
+| DNS | Cloudflare Free | Fast propagation, optional edge proxy |
+
+---
+
+## Security Model
+
+| Principle | Implementation |
+|---|---|
+| No secrets | Azure Retail Prices API requires no auth |
+| No user data | Calculator is stateless, stores nothing |
+| Rate limiting | Prevents upstream API abuse |
+| HTTPS only | Container Apps enforces TLS |
+| No cookies/tracking | Pure static calculation tool |
+
+---
+
+## Infrastructure Cost
+
+| Component | SKU | Monthly Cost |
+|---|---|---|
+| Container Apps | Consumption (0.25 vCPU) | ~$0 idle, ~$5 active |
+| Container Registry | Basic | ~$5 |
+| Custom Domain + TLS | Managed certificate | Free |
+| Cloudflare DNS | Free plan | $0 |
+| **Total** | | **~$5–10/mo** |
+
+{: .tip }
+> With `--min-replicas 0`, the container scales to zero when idle. You only pay for ACR storage (~$5/mo).
+
+---
+
+[← API Reference]({{ site.baseurl }}{% link docs/api.md %}){: .btn .btn-outline .fs-5 .mb-4 .mb-md-0 }
